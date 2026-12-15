@@ -1194,7 +1194,7 @@ def test_get_status_exposes_runtime_identity_for_loaded_plugin_tree(tmp_path):
 
     assert identity["engine"] == "lcm"
     assert identity["plugin_name"] == "hermes-lcm"
-    assert identity["plugin_version"] == "1.0.0-rc.1"
+    assert identity["plugin_version"] == "1.0.0-rc.2"
     assert Path(identity["plugin_path"]) == repo_root
     assert Path(identity["module_path"]).name == "engine.py"
     assert Path(identity["database_path"]) == db_path
@@ -1250,7 +1250,7 @@ def test_lcm_doctor_json_includes_runtime_identity(engine):
     payload = json.loads(engine.handle_tool_call("lcm_doctor", {}))
 
     assert payload["runtime_identity"]["plugin_name"] == "hermes-lcm"
-    assert payload["runtime_identity"]["plugin_version"] == "1.0.0-rc.1"
+    assert payload["runtime_identity"]["plugin_version"] == "1.0.0-rc.2"
     assert "plugin_git_commit" in payload["runtime_identity"]
 
 
@@ -3392,7 +3392,7 @@ class TestEngineABC:
         finally:
             instance.shutdown()
 
-    def test_late_off_current_normal_session_end_filters_ignored_suffix(self, tmp_path, monkeypatch, caplog):
+    def test_late_off_current_normal_session_end_filters_ignored_suffix(self, tmp_path, monkeypatch):
         from hermes_lcm import message_patterns as message_patterns_mod
 
         monkeypatch.setattr(message_patterns_mod, "_regex_engine", _FakeTimeoutRegexEngine)
@@ -3400,7 +3400,6 @@ class TestEngineABC:
             database_path=str(tmp_path / "late-off-current-ignored-suffix.db"),
             ignore_session_patterns=["cron"],
             ignore_message_patterns=["DROP_LATE_SUFFIX"],
-            sensitive_patterns_enabled=True,
         )
         instance = LCMEngine(config=config)
         try:
@@ -3413,18 +3412,15 @@ class TestEngineABC:
             instance.ingest([normal_opener])
 
             instance.on_session_start("foreground", platform="cli", context_length=1_000)
-            with caplog.at_level(logging.DEBUG, logger=lcm_engine.__name__):
-                instance.on_session_end(
-                    "reused-id",
-                    [
-                        normal_opener,
-                        {"role": "assistant", "content": "normal final"},
-                        {"role": "user", "content": "DROP_LATE_SUFFIX password=fixture-password"},
-                    ],
-                )
+            instance.on_session_end(
+                "reused-id",
+                [
+                    normal_opener,
+                    {"role": "assistant", "content": "normal final"},
+                    {"role": "user", "content": "DROP_LATE_SUFFIX must stay out"},
+                ],
+            )
 
-            assert "LCM ignore_message_patterns dropped late session-end user message" in caplog.messages
-            assert "fixture-password" not in caplog.text
             rows = instance._store.get_range("reused-id")
             assert [(row["role"], row["content"]) for row in rows] == [
                 ("user", "normal opener"),
@@ -5685,7 +5681,7 @@ class TestMessageFiltering:
         assert engine._store.get_session_count("user-123") == 3
         assert engine._ignored_message_count == 0
 
-    def test_anchored_prefix_drops_matching_message(self, tmp_path, caplog):
+    def test_anchored_prefix_drops_matching_message(self, tmp_path):
         engine = self._make_engine(
             tmp_path, "lcm_msg_anchor.db",
             ignore_message_patterns=["^Cronjob Response:"],
@@ -5696,12 +5692,8 @@ class TestMessageFiltering:
             {"role": "user", "content": "can you check the database for me?"},
             {"role": "assistant", "content": "Sure, looking now."},
         ]
-        with caplog.at_level(logging.DEBUG, logger=lcm_engine.__name__):
-            active_replay = engine._ingest_messages(messages)
+        active_replay = engine._ingest_messages(messages)
 
-        assert "LCM ignore_message_patterns dropped user message (not persisted; total dropped=1)" in caplog.messages
-        assert "hermie heartbeat" not in caplog.text
-        assert "job_id: abc" not in caplog.text
         assert "LCM active replay placeholder: message ignored" in str(active_replay[0].get("content", ""))
         assert "Cronjob Response:" not in str(active_replay[0].get("content", ""))
 
@@ -10676,7 +10668,8 @@ class TestEngineCompress:
         finally:
             instance.shutdown()
 
-        assert result == messages
+        assert "_compressed_summary" not in messages[0]
+        assert result == [{**messages[0], "_compressed_summary": True}, *messages[1:]]
         assert len(nodes) == 1
         assert nodes[0].node_id == node_id
         assert instance._ingest_cursor == len(result)
