@@ -8,6 +8,7 @@ Install: `hermes plugins install h-sigma/hermes-lcm --ref <40-char sha of sigma>
 | Patch | Upstream | Why |
 |---|---|---|
 | `summary_target_ratio` on `LCMEngine` | stephenschoettler/hermes-lcm#731 | Hermes `compression.idle_compact_after_seconds` reads it unguarded; without it every idle gate raises `AttributeError` on an LCM profile. |
+| `messages_fts` indexes tool-call names + arguments (`message_tool_search` sidecar + `messages_search` view) | PR pending | Tool calls (file writes, patches, shell commands) live only in `tool_calls` JSON with empty `content`, so `lcm_grep` could never find them. Auto-migrates on open (one rebuild, ~1.5 s for 31k rows). |
 
 ## Not carried (works via config)
 
